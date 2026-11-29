@@ -1,6 +1,6 @@
 [package]
 name = "modmath"
-version = "0.6.2-alpha.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.88"
 description = """
@@ -17,7 +17,7 @@ keywords = ["numerics", "bignum"]
 c0nst = { version = "0.2", optional = true }
 subtle = { version = "2.6", default-features = false }
 zeroize = { version = "1", default-features = false, optional = true }
-const-num-traits = { version = "0.2.1", default-features = false, features = ["ct"] }
+const-num-traits = { version = "0.4.0", default-features = false, features = ["ct"] }
 # Leaf crate + registry-only (no path) so `CiosRowOps` has exactly one
 # identity everywhere — modmath, its test binaries, and fixed-bigint's
 # dev-dep all resolve the same copy.
@@ -26,15 +26,15 @@ modmath-cios = { version = "0.1" }
 [dev-dependencies]
 # `zeroize` lets the test matrix compile under `--features zeroize`, which gates
 # `MontStorage` on `Zeroize`.
-fixed-bigint = { version = "0.6.0", default-features = false, features = ["cios", "zeroize"] }
+fixed-bigint = { version = "0.7.0", default-features = false, features = ["cios", "zeroize"] }
 # `_patched` forks add the const-num-traits + modmath-cios impls upstream lacks,
 # so these backends can join the test matrix. ibig is blocked architecturally.
-bnum_patched = { package = "bnum", git = "https://github.com/kaidokert/bnum.git", tag = "v0.14.4-const-19", default-features = false, features = ["zeroize"] }
-crypto-bigint_patched = { package = "crypto-bigint", git = "https://github.com/kaidokert/crypto-bigint.git", tag = "v0.7.5-const-19", default-features = false, features = ["zeroize"] }
+bnum_patched = { package = "bnum", git = "https://github.com/kaidokert/bnum.git", tag = "v0.14.4-const-21", default-features = false, features = ["zeroize"] }
+crypto-bigint_patched = { package = "crypto-bigint", git = "https://github.com/kaidokert/crypto-bigint.git", tag = "v0.7.5-const-21", default-features = false, features = ["zeroize"] }
 # num-bigint = { package = "num-bigint", version = "0.4"}
 # Heap-backed carrier (`FixedWidthBigUint`): Nct, constrained/strict only (not
 # `Copy`). Uses its own `num-traits` (default `std`) — no default-features override.
-num-bigint_patched = { package = "num-bigint", git = "https://github.com/kaidokert/num-bigint.git", tag = "v0.4.4-const-12" }
+num-bigint_patched = { package = "num-bigint", git = "https://github.com/kaidokert/num-bigint.git", tag = "v0.4.4-const-13" }
 # ibig = "0.3"
 # ibig_patched = { package = "ibig", git = "https://github.com/kaidokert/ibig-rs.git" , tag = "v0.3.6_patch" }
 paste = "1"

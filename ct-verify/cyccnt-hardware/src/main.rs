@@ -6,7 +6,7 @@ use cortex_m_rt::entry;
 use krabi_caliper::cortex_m::DwtMeasurementPlatform;
 use krabi_caliper::report::Field;
 use krabi_caliper::suite::{PairedSuite, PairedSuiteConfig, PairedSuiteFields};
-use stm32f4xx_hal::{pac, prelude::*};
+use stm32f4xx_hal::{pac, prelude::*, rcc::Config};
 
 const TRIALS: usize = 4;
 const BATCHES: usize = 1;
@@ -326,7 +326,7 @@ fn main() -> ! {
     // Stay within the F407's zero-wait-state flash range. This shortens wall
     // time without introducing ART cache/prefetch jitter into cycle evidence.
     let dp = pac::Peripherals::take().unwrap();
-    let _clocks = dp.RCC.constrain().cfgr.sysclk(30.MHz()).freeze();
+    let _rcc = dp.RCC.freeze(Config::hsi().sysclk(30.MHz()));
     let mut platform = DwtMeasurementPlatform::enable(
         &mut peripherals.DCB,
         &mut peripherals.DWT,
