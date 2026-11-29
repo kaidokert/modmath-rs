@@ -483,16 +483,14 @@ where
         }
     }
 
-    /// In-place `(a + b) mod modulus`: writes the result into `out`.
+    /// In-place `(a + b) mod modulus`, written to `out`.
     ///
-    /// Same math as [`add`](Self::add). The `_into` form lets a caller
-    /// chaining many field ops (e.g. RCB complete addition) cycle a fixed
-    /// set of `Residue` buffers instead of materializing a fresh returned
-    /// `Residue` per step. Under the `zeroize` feature every `Residue`
-    /// carries scope-end drop glue, which pins each returned temporary in
-    /// its own stack slot; reusing buffers caps the live set at the buffer
-    /// count. `out` must be distinct from `a` and `b` — the borrow checker
-    /// enforces it.
+    /// Same math as [`add`](Self::add). Under the `zeroize` feature every
+    /// `Residue` carries drop glue, which pins each returned temporary in its
+    /// own stack slot, so a long chain of by-value ops (e.g. RCB complete
+    /// addition) grows the frame by one residue per op. Cycling a fixed set
+    /// of buffers through the `_into` forms caps it at the buffer count.
+    /// `out` can't alias `a` or `b`; the borrow checker rejects it.
     pub fn add_into<'f>(
         &'f self,
         out: &mut Residue<'f, T, Nct>,
@@ -502,8 +500,8 @@ where
         out.mont = crate::add::basic_mod_add_pr(a.mont, b.mont, self.modulus);
     }
 
-    /// In-place `(a - b) mod modulus`. See [`add_into`](Self::add_into) for
-    /// the buffer-cycling rationale.
+    /// In-place `(a - b) mod modulus`, written to `out`. See
+    /// [`add_into`](Self::add_into) for when the `_into` form pays off.
     pub fn sub_into<'f>(
         &'f self,
         out: &mut Residue<'f, T, Nct>,
@@ -513,8 +511,8 @@ where
         out.mont = crate::sub::basic_mod_sub_pr(a.mont, b.mont, self.modulus);
     }
 
-    /// In-place CIOS Montgomery multiplication. See
-    /// [`add_into`](Self::add_into) for the buffer-cycling rationale.
+    /// In-place CIOS Montgomery multiplication, written to `out`. See
+    /// [`add_into`](Self::add_into) for when the `_into` form pays off.
     #[inline]
     pub fn mul_into<'f>(
         &'f self,
@@ -838,11 +836,11 @@ where
         }
     }
 
-    /// In-place `(a + b) mod modulus` — constant-time finalize.
+    /// In-place `(a + b) mod modulus`, written to `out` — constant-time
+    /// finalize.
     ///
     /// Same math as [`add`](Self::add). See `Field<T, Nct>::add_into` for
-    /// when the `_into` form pays off. `out` must be distinct from `a` and
-    /// `b`; the borrow checker enforces it.
+    /// when the `_into` form pays off.
     pub fn add_into<'f>(
         &'f self,
         out: &mut Residue<'f, T, Ct>,
@@ -854,8 +852,9 @@ where
         out.mont = self.add_mont(&a.mont, &b.mont);
     }
 
-    /// In-place `(a - b) mod modulus` — constant-time finalize. See
-    /// [`add_into`](Self::add_into) for the buffer-cycling rationale.
+    /// In-place `(a - b) mod modulus`, written to `out` — constant-time
+    /// finalize. See `Field<T, Nct>::add_into` for when the `_into` form
+    /// pays off.
     pub fn sub_into<'f>(
         &'f self,
         out: &mut Residue<'f, T, Ct>,
@@ -867,8 +866,9 @@ where
         out.mont = self.sub_mont(&a.mont, &b.mont);
     }
 
-    /// In-place CIOS Montgomery multiplication — constant-time finalize. See
-    /// [`add_into`](Self::add_into) for the buffer-cycling rationale.
+    /// In-place CIOS Montgomery multiplication, written to `out` —
+    /// constant-time finalize. See `Field<T, Nct>::add_into` for when the
+    /// `_into` form pays off.
     #[inline]
     pub fn mul_into<'f>(
         &'f self,
@@ -2064,9 +2064,8 @@ mod tests {
         }
     }
 
-    /// The `_into` ops must produce results identical to their by-value
-    /// siblings, and a buffer written by one op must be usable as an input
-    /// to a later op (the buffer-cycling use case that motivates them).
+    /// The `_into` ops match their by-value siblings, and a buffer one op
+    /// wrote works as an input to the next.
     #[test]
     fn in_place_matches_by_value_small() {
         let f: Field<U16> = Field::new(u16(13)).unwrap();
@@ -2104,8 +2103,7 @@ mod tests {
                 );
             }
         }
-        // Buffer-cycling: a buffer written by mul_into feeds a later add_into
-        // as a (distinct-buffer) input. t = 7*5 = 9; u = t + 7 = 3 (mod 13).
+        // 7*5 = 9, 9 + 7 = 3 (mod 13).
         let a = f.reduce(&u16(7));
         let b = f.reduce(&u16(5));
         let mut t = f.reduce(&u16(0));

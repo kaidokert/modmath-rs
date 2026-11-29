@@ -216,8 +216,7 @@ ctgrind_fixture!(ct_fix__field_try_new_odd__fb32__N8, {
     let _ = black_box(r);
 });
 
-// In-place field ops. Operands secret, modulus public (the RCB / scalar-mul
-// use case runs over a public curve prime). Same taint model as field_exp.
+// In-place field ops: operands secret, modulus public, as for field_exp.
 macro_rules! in_place_u64 {
     ($name:ident) => {
         unsafe extern "C" {

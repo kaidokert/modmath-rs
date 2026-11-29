@@ -116,10 +116,9 @@ pub extern "C" fn ct_fix__field_blind_path__fb32__N8(
     bb(inv.is_some().unwrap_u8())
 }
 
-/// In-place field ops (`add_into` / `sub_into` / `mul_into`). Modulus
-/// public — the RCB / scalar-mul use case that motivates the in-place
-/// form runs over a public curve prime; the residue operands are the
-/// secrets. Granular u64 fixtures isolate each op's finalize.
+/// In-place field ops, one u64 fixture per op so a leak names its op.
+/// Modulus public: scalar-mul callers run over a public curve prime; the
+/// residue operands are the secrets.
 #[unsafe(no_mangle)]
 pub extern "C" fn ct_fix__field_add_into__u64__N1(
     a: *const u64,
@@ -171,10 +170,8 @@ pub extern "C" fn ct_fix__field_mul_into__u64__N1(
     unsafe { *out = bb(f.into_raw(&r)) }
 }
 
-/// The buffer-cycling flow the in-place ops were built for: two scratch
-/// buffers cycle through `mul_into` → `add_into` → `sub_into`, each op
-/// reading a buffer a prior op wrote. Covers the multi-limb carrier where
-/// a data-dependent slot reuse would show up.
+/// Two scratch buffers cycled through `mul_into` → `add_into` → `sub_into`
+/// on the multi-limb carrier, each op reading a buffer an earlier op wrote.
 #[unsafe(no_mangle)]
 pub extern "C" fn ct_fix__field_inplace_chain__fb32__N8(
     a: *const [u32; 8],
@@ -190,9 +187,9 @@ pub extern "C" fn ct_fix__field_inplace_chain__fb32__N8(
     let (ra, rb) = (f.reduce(&a), f.reduce(&b));
     let mut t = f.reduce(&a);
     let mut u = f.reduce(&b);
-    f.mul_into(&mut t, &ra, &rb); // t = a*b
-    f.add_into(&mut u, &t, &ra); // u = t + a  (t fed back)
-    f.sub_into(&mut t, &u, &rb); // t = u - b  (u fed back)
+    f.mul_into(&mut t, &ra, &rb);
+    f.add_into(&mut u, &t, &ra);
+    f.sub_into(&mut t, &u, &rb);
     unsafe { *out = bb(*f.into_raw(&t).words()) }
 }
 
