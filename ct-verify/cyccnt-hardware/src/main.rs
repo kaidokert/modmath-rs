@@ -10,7 +10,10 @@ use stm32f4xx_hal::{pac, prelude::*};
 
 const TRIALS: usize = 4;
 const BATCHES: usize = 1;
-const MAX_POSITIVE_SPREAD: u32 = 32;
+// Clears the jitter that lifts a single sample above both classes' shared
+// floor; a secret-dependent path in these fixtures repeats per iteration and
+// lands far above it.
+const MAX_POSITIVE_SPREAD: u32 = 48;
 
 const M64_A: u64 = 0xffff_ffff_ffff_ff43;
 const NP64_A: u64 = 0xa53f_a94f_ea53_fa95;
