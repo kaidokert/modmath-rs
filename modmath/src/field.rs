@@ -483,6 +483,48 @@ where
         }
     }
 
+    /// In-place `(a + b) mod modulus`, written to `out`.
+    ///
+    /// Same math as [`add`](Self::add). Under the `zeroize` feature every
+    /// `Residue` carries drop glue, which pins each returned temporary in its
+    /// own stack slot, so a long chain of by-value ops (e.g. RCB complete
+    /// addition) grows the frame by one residue per op. Cycling a fixed set
+    /// of buffers through the `_into` forms caps it at the buffer count.
+    /// `out` can't alias `a` or `b`; the borrow checker rejects it.
+    pub fn add_into<'f>(
+        &'f self,
+        out: &mut Residue<'f, T, Nct>,
+        a: &Residue<'f, T, Nct>,
+        b: &Residue<'f, T, Nct>,
+    ) {
+        out.mont = crate::add::basic_mod_add_pr(a.mont, b.mont, self.modulus);
+    }
+
+    /// In-place `(a - b) mod modulus`, written to `out`. See
+    /// [`add_into`](Self::add_into) for when the `_into` form pays off.
+    pub fn sub_into<'f>(
+        &'f self,
+        out: &mut Residue<'f, T, Nct>,
+        a: &Residue<'f, T, Nct>,
+        b: &Residue<'f, T, Nct>,
+    ) {
+        out.mont = crate::sub::basic_mod_sub_pr(a.mont, b.mont, self.modulus);
+    }
+
+    /// In-place CIOS Montgomery multiplication, written to `out`. See
+    /// [`add_into`](Self::add_into) for when the `_into` form pays off.
+    #[inline]
+    pub fn mul_into<'f>(
+        &'f self,
+        out: &mut Residue<'f, T, Nct>,
+        a: &Residue<'f, T, Nct>,
+        b: &Residue<'f, T, Nct>,
+    ) where
+        T: CiosMontMul,
+    {
+        out.mont = CiosMontMul::cios_mont_mul(&a.mont, &b.mont, &self.modulus, &self.n_prime);
+    }
+
     /// Modular exponentiation via square-and-multiply.
     ///
     /// `base` is taken as a [`Residue`] (already in Montgomery form); `exp`
@@ -724,19 +766,42 @@ where
     where
         T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
     {
-        let sum = a.mont.wrapping_add(b.mont);
-        let sub = sum.wrapping_sub(self.modulus);
-        // Carry from wrapping: sum < a means wraparound occurred.
-        let carry = sum.ct_lt(&a.mont);
-        // Result >= modulus when !(sum < modulus).
-        let ge_m = !sum.ct_lt(&self.modulus);
-        let needs_sub = carry | ge_m;
-        let mont = T::conditional_select(&sum, &sub, needs_sub);
+        let mont = self.add_mont(&a.mont, &b.mont);
         Residue {
             mont,
             _brand: PhantomData,
             _p: PhantomData,
         }
+    }
+
+    // `add` and `add_into` share this kernel so the two forms can't drift
+    // apart in their constant-time finalize.
+    #[inline(always)]
+    fn add_mont(&self, a: &T, b: &T) -> T
+    where
+        T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
+    {
+        let sum = a.wrapping_add(*b);
+        let sub = sum.wrapping_sub(self.modulus);
+        // Carry from wrapping: sum < a means wraparound occurred.
+        let carry = sum.ct_lt(a);
+        // Result >= modulus when !(sum < modulus).
+        let ge_m = !sum.ct_lt(&self.modulus);
+        let needs_sub = carry | ge_m;
+        T::conditional_select(&sum, &sub, needs_sub)
+    }
+
+    // Shared by `sub` and `sub_into`, as with `add_mont`.
+    #[inline(always)]
+    fn sub_mont(&self, a: &T, b: &T) -> T
+    where
+        T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
+    {
+        let diff = a.wrapping_sub(*b);
+        let corrected = diff.wrapping_add(self.modulus);
+        // borrow == (a < b)
+        let borrow = a.ct_lt(b);
+        T::conditional_select(&diff, &corrected, borrow)
     }
 
     /// Modular subtraction — constant-time finalize.
@@ -746,11 +811,7 @@ where
     where
         T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
     {
-        let diff = a.mont.wrapping_sub(b.mont);
-        let corrected = diff.wrapping_add(self.modulus);
-        // borrow == (a < b)
-        let borrow = a.mont.ct_lt(&b.mont);
-        let mont = T::conditional_select(&diff, &corrected, borrow);
+        let mont = self.sub_mont(&a.mont, &b.mont);
         Residue {
             mont,
             _brand: PhantomData,
@@ -773,6 +834,51 @@ where
             _brand: PhantomData,
             _p: PhantomData,
         }
+    }
+
+    /// In-place `(a + b) mod modulus`, written to `out` — constant-time
+    /// finalize.
+    ///
+    /// Same math as [`add`](Self::add). See `Field<T, Nct>::add_into` for
+    /// when the `_into` form pays off.
+    pub fn add_into<'f>(
+        &'f self,
+        out: &mut Residue<'f, T, Ct>,
+        a: &Residue<'f, T, Ct>,
+        b: &Residue<'f, T, Ct>,
+    ) where
+        T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
+    {
+        out.mont = self.add_mont(&a.mont, &b.mont);
+    }
+
+    /// In-place `(a - b) mod modulus`, written to `out` — constant-time
+    /// finalize. See `Field<T, Nct>::add_into` for when the `_into` form
+    /// pays off.
+    pub fn sub_into<'f>(
+        &'f self,
+        out: &mut Residue<'f, T, Ct>,
+        a: &Residue<'f, T, Ct>,
+        b: &Residue<'f, T, Ct>,
+    ) where
+        T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
+    {
+        out.mont = self.sub_mont(&a.mont, &b.mont);
+    }
+
+    /// In-place CIOS Montgomery multiplication, written to `out` —
+    /// constant-time finalize. See `Field<T, Nct>::add_into` for when the
+    /// `_into` form pays off.
+    #[inline]
+    pub fn mul_into<'f>(
+        &'f self,
+        out: &mut Residue<'f, T, Ct>,
+        a: &Residue<'f, T, Ct>,
+        b: &Residue<'f, T, Ct>,
+    ) where
+        T: CiosMontMulCt,
+    {
+        out.mont = CiosMontMulCt::cios_mont_mul_ct(&a.mont, &b.mont, &self.modulus, &self.n_prime);
     }
 
     /// Modular exponentiation — constant-time over `exp`.
@@ -1956,6 +2062,55 @@ mod tests {
                 fc.into_raw(&fc.exp(&base_ct, &u16ct(e))).forget_ct()
             );
         }
+    }
+
+    /// The `_into` ops match their by-value siblings, and a buffer one op
+    /// wrote works as an input to the next.
+    #[test]
+    fn in_place_matches_by_value_small() {
+        let f: Field<U16> = Field::new(u16(13)).unwrap();
+        let fc = FieldCt::new(u16ct(13)).unwrap();
+        let mut nct_buf = f.reduce(&u16(0));
+        let mut ct_buf = fc.reduce(&u16ct(0));
+        for a_raw in 0u16..13 {
+            for b_raw in 0u16..13 {
+                let a = f.reduce(&u16(a_raw));
+                let b = f.reduce(&u16(b_raw));
+                let ac = fc.reduce(&u16ct(a_raw));
+                let bc = fc.reduce(&u16ct(b_raw));
+
+                f.add_into(&mut nct_buf, &a, &b);
+                assert_eq!(f.into_raw(&nct_buf), f.into_raw(&f.add(&a, &b)));
+                f.sub_into(&mut nct_buf, &a, &b);
+                assert_eq!(f.into_raw(&nct_buf), f.into_raw(&f.sub(&a, &b)));
+                f.mul_into(&mut nct_buf, &a, &b);
+                assert_eq!(f.into_raw(&nct_buf), f.into_raw(&f.mul(&a, &b)));
+
+                fc.add_into(&mut ct_buf, &ac, &bc);
+                assert_eq!(
+                    fc.into_raw(&ct_buf).forget_ct(),
+                    fc.into_raw(&fc.add(&ac, &bc)).forget_ct()
+                );
+                fc.sub_into(&mut ct_buf, &ac, &bc);
+                assert_eq!(
+                    fc.into_raw(&ct_buf).forget_ct(),
+                    fc.into_raw(&fc.sub(&ac, &bc)).forget_ct()
+                );
+                fc.mul_into(&mut ct_buf, &ac, &bc);
+                assert_eq!(
+                    fc.into_raw(&ct_buf).forget_ct(),
+                    fc.into_raw(&fc.mul(&ac, &bc)).forget_ct()
+                );
+            }
+        }
+        // 7*5 = 9, 9 + 7 = 3 (mod 13).
+        let a = f.reduce(&u16(7));
+        let b = f.reduce(&u16(5));
+        let mut t = f.reduce(&u16(0));
+        let mut u = f.reduce(&u16(0));
+        f.mul_into(&mut t, &a, &b);
+        f.add_into(&mut u, &t, &a);
+        assert_eq!(f.into_raw(&u), u16(3));
     }
 
     #[test]
