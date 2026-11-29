@@ -32,8 +32,3 @@ panic = "abort"
 debug = "line-tables-only"
 overflow-checks = false
 incremental = false
-
-[patch.crates-io]
-const-num-traits = { git = "https://github.com/kaidokert/num-traits", tag = "v0.4.0-alpha.4" }
-fixed-bigint = { git = "https://github.com/kaidokert/fixed-bigint-rs", tag = "v0.7.0-alpha.1" }
-krabi-caliper = { git = "https://github.com/kaidokert/krabi-caliper-rs", tag = "v0.4.2-alpha.1" }
