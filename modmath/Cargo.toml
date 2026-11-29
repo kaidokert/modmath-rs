@@ -2,6 +2,7 @@
 name = "modmath"
 version = "0.6.2-alpha.1"
 edition = "2024"
+rust-version = "1.88"
 description = """
 Modular math implemented with traits.
 """
