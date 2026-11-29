@@ -768,19 +768,42 @@ where
     where
         T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
     {
-        let sum = a.mont.wrapping_add(b.mont);
-        let sub = sum.wrapping_sub(self.modulus);
-        // Carry from wrapping: sum < a means wraparound occurred.
-        let carry = sum.ct_lt(&a.mont);
-        // Result >= modulus when !(sum < modulus).
-        let ge_m = !sum.ct_lt(&self.modulus);
-        let needs_sub = carry | ge_m;
-        let mont = T::conditional_select(&sum, &sub, needs_sub);
+        let mont = self.add_mont(&a.mont, &b.mont);
         Residue {
             mont,
             _brand: PhantomData,
             _p: PhantomData,
         }
+    }
+
+    // `add` and `add_into` share this kernel so the two forms can't drift
+    // apart in their constant-time finalize.
+    #[inline(always)]
+    fn add_mont(&self, a: &T, b: &T) -> T
+    where
+        T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
+    {
+        let sum = a.wrapping_add(*b);
+        let sub = sum.wrapping_sub(self.modulus);
+        // Carry from wrapping: sum < a means wraparound occurred.
+        let carry = sum.ct_lt(a);
+        // Result >= modulus when !(sum < modulus).
+        let ge_m = !sum.ct_lt(&self.modulus);
+        let needs_sub = carry | ge_m;
+        T::conditional_select(&sum, &sub, needs_sub)
+    }
+
+    // Shared by `sub` and `sub_into`, as with `add_mont`.
+    #[inline(always)]
+    fn sub_mont(&self, a: &T, b: &T) -> T
+    where
+        T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
+    {
+        let diff = a.wrapping_sub(*b);
+        let corrected = diff.wrapping_add(self.modulus);
+        // borrow == (a < b)
+        let borrow = a.ct_lt(b);
+        T::conditional_select(&diff, &corrected, borrow)
     }
 
     /// Modular subtraction — constant-time finalize.
@@ -790,11 +813,7 @@ where
     where
         T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
     {
-        let diff = a.mont.wrapping_sub(b.mont);
-        let corrected = diff.wrapping_add(self.modulus);
-        // borrow == (a < b)
-        let borrow = a.mont.ct_lt(&b.mont);
-        let mont = T::conditional_select(&diff, &corrected, borrow);
+        let mont = self.sub_mont(&a.mont, &b.mont);
         Residue {
             mont,
             _brand: PhantomData,
@@ -821,14 +840,9 @@ where
 
     /// In-place `(a + b) mod modulus` — constant-time finalize.
     ///
-    /// Same math as [`add`](Self::add). The `_into` form lets a caller
-    /// chaining many field ops (e.g. RCB complete addition) cycle a fixed
-    /// set of `Residue` buffers instead of materializing a fresh returned
-    /// `Residue` per step. Under the `zeroize` feature every `Residue`
-    /// carries scope-end drop glue, which pins each returned temporary in
-    /// its own stack slot; reusing buffers caps the live set at the buffer
-    /// count. `out` must be distinct from `a` and `b` — the borrow checker
-    /// enforces it.
+    /// Same math as [`add`](Self::add). See `Field<T, Nct>::add_into` for
+    /// when the `_into` form pays off. `out` must be distinct from `a` and
+    /// `b`; the borrow checker enforces it.
     pub fn add_into<'f>(
         &'f self,
         out: &mut Residue<'f, T, Ct>,
@@ -837,12 +851,7 @@ where
     ) where
         T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
     {
-        let sum = a.mont.wrapping_add(b.mont);
-        let sub = sum.wrapping_sub(self.modulus);
-        let carry = sum.ct_lt(&a.mont);
-        let ge_m = !sum.ct_lt(&self.modulus);
-        let needs_sub = carry | ge_m;
-        out.mont = T::conditional_select(&sum, &sub, needs_sub);
+        out.mont = self.add_mont(&a.mont, &b.mont);
     }
 
     /// In-place `(a - b) mod modulus` — constant-time finalize. See
@@ -855,10 +864,7 @@ where
     ) where
         T: subtle::ConditionallySelectable + subtle::ConstantTimeLess,
     {
-        let diff = a.mont.wrapping_sub(b.mont);
-        let corrected = diff.wrapping_add(self.modulus);
-        let borrow = a.mont.ct_lt(&b.mont);
-        out.mont = T::conditional_select(&diff, &corrected, borrow);
+        out.mont = self.sub_mont(&a.mont, &b.mont);
     }
 
     /// In-place CIOS Montgomery multiplication — constant-time finalize. See
