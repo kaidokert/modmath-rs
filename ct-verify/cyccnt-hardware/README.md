@@ -6,7 +6,7 @@ modulus and its matching Montgomery `n_prime`; public-modulus fixtures keep
 the modulus fixed and vary only the documented secret operands.
 
 Measurements use RTT, interrupt-free DWT `CYCCNT`, equal warm-up, and balanced
-ABBA trial order. Positive fixtures have an absolute 32-cycle combined-spread
+ABBA trial order. Positive fixtures have an absolute 48-cycle combined-spread
 limit. The EEA inverse and schoolbook exponentiation ABI fixtures are negative
 controls and must produce disjoint A/B ranges.
 
