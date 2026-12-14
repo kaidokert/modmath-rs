@@ -883,7 +883,7 @@ where
 
     /// Modular exponentiation — constant-time over `exp`.
     ///
-    /// Implements a fixed-iteration Montgomery ladder over
+    /// Uses right-to-left binary exponentiation over
     /// `max(exp.bits_precision(), modulus.bits_precision())` bits — at least the
     /// modulus width, both public shapes. The modulus floor matters on a
     /// runtime-width carrier (`HeaplessBigInt`), where a value's `bits_precision`
@@ -896,27 +896,26 @@ where
         T: CiosMontMulCt
             + const_num_traits::CtIsZero
             + subtle::ConditionallySelectable
-            + core::ops::Shr<usize, Output = T>
             + core::ops::BitAnd<Output = T>
             + const_num_traits::BitsPrecision,
     {
         // Floor at the modulus width so a narrow secret exponent on a
         // runtime-width carrier can't shorten the loop (a timing leak).
-        let w = ((*exp).bits_precision()).max(self.modulus.bits_precision()) as usize;
-        let one = T::one();
+        let w = exp.bits_precision().max(self.modulus.bits_precision());
+        // The mask must span the full loop even on runtime-width carriers.
+        let mut mask = T::one_with_precision(w);
+        let mut power = base.mont;
         let mut result = self.r_mod_n;
 
-        for i in (0..w).rev() {
-            // Always square.
-            result =
-                CiosMontMulCt::cios_mont_mul_ct(&result, &result, &self.modulus, &self.n_prime);
-            // Always compute the conditional product.
+        for _ in 0..w {
+            // At bit i, power is base^(2^i). Advance the public mask by
+            // doubling it instead of shifting the entire secret exponent.
             let multiplied =
-                CiosMontMulCt::cios_mont_mul_ct(&result, &base.mont, &self.modulus, &self.n_prime);
-            // Select based on bit i of exp.
-            let bit_t = (*exp >> i) & one;
-            let choice = !bit_t.ct_is_zero();
+                CiosMontMulCt::cios_mont_mul_ct(&result, &power, &self.modulus, &self.n_prime);
+            let choice = !(*exp & mask).ct_is_zero();
             result = T::conditional_select(&result, &multiplied, choice);
+            power = CiosMontMulCt::cios_mont_mul_ct(&power, &power, &self.modulus, &self.n_prime);
+            mask = mask.wrapping_add(mask);
         }
         Residue {
             mont: result,
@@ -949,7 +948,7 @@ where
     /// construction: the caller asserts the exponent is public.
     ///
     /// **Do not call with a secret exponent.** Use [`exp`](Self::exp)
-    /// instead, which is a fixed-iteration Montgomery ladder.
+    /// instead, which uses a fixed iteration count.
     pub fn exp_public_exp(&self, base: &Residue<'_, T, Ct>, exp: &T) -> Residue<'_, T, Ct>
     where
         T: CiosMontMulCt
@@ -1035,17 +1034,16 @@ where
         }
     }
 
-    /// Modular inverse via Fermat: `a^(modulus − 2)` through the fixed-
-    /// iteration CT Montgomery ladder.
+    /// Modular inverse via Fermat using `a^(modulus − 2)`.
     ///
     /// **Requires `modulus` to be prime.** Constant-time over `a`'s
-    /// bits and zero-ness via the fixed-iteration Montgomery ladder in
+    /// bits and zero-ness via the fixed-iteration loop in
     /// [`Self::exp`]. The loop count is the exponent's declared width
     /// (`(modulus - 2).bits_precision()`, a public shape), not
     /// `modulus - 2`'s significant bit count or `a`'s value. Returns
     /// `CtOption::None`-masked for the zero residue.
     ///
-    /// Cost: one full ladder over the exponent's declared width (e.g.
+    /// Cost: one exponentiation over the exponent's declared width (e.g.
     /// 256 square-and-multiply iterations for a 256-bit field over a
     /// Curve25519 scalar field), regardless of whether `modulus - 2`'s
     /// significant bits fill that width. For composite moduli (RSA
@@ -1056,7 +1054,6 @@ where
         T: CiosMontMulCt
             + const_num_traits::CtIsZero
             + subtle::ConditionallySelectable
-            + core::ops::Shr<usize, Output = T>
             + core::ops::BitAnd<Output = T>
             + const_num_traits::BitsPrecision,
     {
@@ -2142,6 +2139,23 @@ mod tests {
         let a = fc.reduce(&u16ct(7));
         let b = fc.reduce(&u16ct(5));
         assert_eq!(fc.into_raw(&fc.mul(&a, &b)), u16ct(9)); // 35 mod 13 = 9
+    }
+
+    #[test]
+    fn ct_exp_handles_different_exponent_and_modulus_widths() {
+        use fixed_bigint::HeaplessBigInt;
+        type H = HeaplessBigInt<u8, 4, Ct>;
+
+        // The exponent's high limb must contribute even for a one-limb modulus.
+        let f = FieldCt::<H>::new(H::from(13u8)).unwrap();
+        let base = f.reduce(&H::from(2u8));
+        assert_eq!(f.into_raw(&f.exp(&base, &H::from(257u16))), H::from(6u8));
+
+        // A narrow exponent is implicitly zero-extended to the modulus width.
+        let f = FieldCt::<H>::new(H::from(257u16)).unwrap();
+        let base = f.reduce(&H::from(2u8));
+        assert_eq!(f.into_raw(&f.exp(&base, &H::from(5u8))), H::from(32u8));
+        assert_eq!(f.into_raw(&f.exp(&base, &H::from(0u8))), H::from(1u8));
     }
 
     #[test]
