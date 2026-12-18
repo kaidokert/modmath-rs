@@ -783,11 +783,10 @@ where
     {
         let sum = a.wrapping_add(*b);
         let sub = sum.wrapping_sub(self.modulus);
-        // Carry from wrapping: sum < a means wraparound occurred.
-        let carry = sum.ct_lt(a);
-        // Result >= modulus when !(sum < modulus).
-        let ge_m = !sum.ct_lt(&self.modulus);
-        let needs_sub = carry | ge_m;
+        // For reduced b, sub is a - (modulus - b) modulo 2^w.
+        // The amount subtracted is positive, so sub < a exactly when
+        // a + b >= modulus, even if the addition wrapped.
+        let needs_sub = sub.ct_lt(a);
         T::conditional_select(&sum, &sub, needs_sub)
     }
 
@@ -1969,6 +1968,38 @@ mod tests {
         assert_eq!(f_nct.n_prime, f_ct.n_prime);
         assert_eq!(f_nct.r_mod_n, f_ct.r_mod_n);
         assert_eq!(f_nct.r2_mod_n, f_ct.r2_mod_n);
+    }
+
+    #[test]
+    fn ct_add_mont_all_byte_residues() {
+        for m in (1u8..=u8::MAX).step_by(2) {
+            let f = Field::<u8, Ct>::new(m).unwrap();
+            for a in 0..m {
+                for b in 0..m {
+                    let expected = (u16::from(a) + u16::from(b)) % u16::from(m);
+                    assert_eq!(f.add_mont(&a, &b), expected as u8, "{a} + {b} mod {m}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ct_add_full_width_modulus() {
+        // R = 2^16 is 1 modulo 65535, so the Montgomery values equal the inputs.
+        let f = FieldCt::new(u16ct(u16::MAX)).unwrap();
+        for (a, b, expected) in [
+            (255, 1, 256),
+            (65534, 1, 0),
+            (65534, 2, 1),
+            (65534, 65534, 65533),
+        ] {
+            let a = f.reduce(&u16ct(a));
+            let b = f.reduce(&u16ct(b));
+            let mut out = f.zero();
+            f.add_into(&mut out, &a, &b);
+            assert_eq!(f.into_raw(&out), u16ct(expected));
+            assert_eq!(f.into_raw(&f.add(&a, &b)), u16ct(expected));
+        }
     }
 
     #[test]
