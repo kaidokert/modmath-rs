@@ -12,7 +12,7 @@ use const_num_traits::ops::ct::CtIsZero;
 use const_num_traits::ops::overflowing::OverflowingAdd;
 use const_num_traits::{One, WrappingMul, Zero};
 use modmath_cios::CiosRowOps;
-use subtle::{Choice, ConditionallySelectable};
+use subtle::Choice;
 
 /// CIOS Montgomery multiplication — variable-time: `a * b * R⁻¹ mod modulus`.
 ///
@@ -96,7 +96,7 @@ where
         + const_num_traits::CtIsZero
         + const_num_traits::ops::overflowing::OverflowingAdd<Output = T::Word>
         + core::ops::Add<Output = T::Word>
-        + subtle::ConditionallySelectable,
+        + From<bool>,
 {
     let n = modulus.word_count();
     let zero = <T::Word as Zero>::zero();
@@ -111,8 +111,10 @@ where
         let carry = T::mul_acc_row(ai, b, &mut acc, zero);
         let (sum, overflow) = acc_hi.overflowing_add(carry);
         acc_hi = sum;
-        let overflow_word = T::Word::conditional_select(&zero, &one, Choice::from(overflow as u8));
-        acc_hi2 = acc_hi2 + overflow_word;
+        // A carry flag widened to a word is data, not control flow, so it
+        // needs no `Choice`; each `Choice` built from a `u8` costs a
+        // `black_box` barrier.
+        acc_hi2 = acc_hi2 + T::Word::from(overflow);
 
         let m = acc.word(0).wrapping_mul(n_prime_0);
 
@@ -128,8 +130,10 @@ where
     // Final reduction: the borrow flag from BorrowingSub already
     // encodes `acc < modulus` — no separate compare needed.
     let (sub_result, borrow) = <T as BorrowingSub>::borrowing_sub(acc, *modulus, false);
-    let acc_hi_nonzero = !acc_hi.ct_is_zero();
-    let needs_sub = acc_hi_nonzero | !Choice::from(borrow as u8);
+    // Combine the two conditions as bits and build one `Choice`: every
+    // `Choice` operator re-enters `black_box`.
+    let acc_hi_nonzero = 1 ^ acc_hi.ct_is_zero().unwrap_u8();
+    let needs_sub = Choice::from(acc_hi_nonzero | (!borrow) as u8);
     T::conditional_select(&acc, &sub_result, needs_sub)
 }
 
@@ -179,7 +183,7 @@ where
         + const_num_traits::CtIsZero
         + const_num_traits::ops::overflowing::OverflowingAdd<Output = T::Word>
         + core::ops::Add<Output = T::Word>
-        + subtle::ConditionallySelectable,
+        + From<bool>,
 {
     #[inline]
     fn cios_mont_mul_ct(a: &Self, b: &Self, modulus: &Self, n_prime: &Self) -> Self {
