@@ -950,55 +950,39 @@ where
     /// instead, which uses a fixed iteration count.
     pub fn exp_public_exp(&self, base: &Residue<'_, T, Ct>, exp: &T) -> Residue<'_, T, Ct>
     where
-        T: CiosMontMulCt
-            + core::ops::Shr<usize, Output = T>
-            + core::ops::BitAnd<Output = T>
-            + const_num_traits::BitsPrecision,
+        T: CiosMontMulCt + core::ops::BitAnd<Output = T> + const_num_traits::BitsPrecision,
     {
-        let w = (*exp).bits_precision() as usize;
-        let one = T::one();
+        let w = exp.bits_precision();
         let zero = T::zero();
-
-        // Find the position of the highest set bit (1-indexed: hi == top + 1).
-        // This loop and the rest of the function leak `bit_length(exp)`,
-        // which is the documented contract — `exp` is public.
-        let mut hi = w;
-        while hi > 0 {
-            if (*exp >> (hi - 1)) & one != zero {
-                break;
+        // Right-to-left over a doubling mask, so no step shifts the full
+        // exponent. Clearing each used bit from `rest` stops the loop at the
+        // top set bit: `bit_length(exp) - 1` squarings and
+        // `popcount(exp) - 1` multiplications. Branching here leaks only the
+        // bit pattern of `exp`, which the caller asserts is public.
+        let mut mask = T::one_with_precision(w);
+        let mut rest = *exp;
+        let mut power = base.mont;
+        let mut result: Option<T> = None;
+        while rest != zero {
+            if (rest & mask) != zero {
+                result = Some(match result {
+                    None => power,
+                    Some(r) => {
+                        CiosMontMulCt::cios_mont_mul_ct(&r, &power, &self.modulus, &self.n_prime)
+                    }
+                });
+                rest = rest.wrapping_sub(mask);
+                if rest == zero {
+                    break;
+                }
             }
-            hi -= 1;
-        }
-
-        if hi == 0 {
-            // exp == 0: return 1 in Montgomery form.
-            return Residue {
-                mont: self.r_mod_n,
-                _brand: PhantomData,
-                _p: PhantomData,
-            };
-        }
-
-        // The top bit is set, so result starts at `base` (base^1 contribution
-        // for the 2^(hi-1) term). Then iterate over the remaining bits.
-        let mut result = base.mont;
-        for i in (0..hi - 1).rev() {
-            // Square.
-            result =
-                CiosMontMulCt::cios_mont_mul_ct(&result, &result, &self.modulus, &self.n_prime);
-            // Multiply only when the bit is set — branch on a public value.
-            if (*exp >> i) & one != zero {
-                result = CiosMontMulCt::cios_mont_mul_ct(
-                    &result,
-                    &base.mont,
-                    &self.modulus,
-                    &self.n_prime,
-                );
-            }
+            power = CiosMontMulCt::cios_mont_mul_ct(&power, &power, &self.modulus, &self.n_prime);
+            mask = mask.wrapping_add(mask);
         }
 
         Residue {
-            mont: result,
+            // exp == 0 leaves `result` unset: base^0 is 1 in Montgomery form.
+            mont: result.unwrap_or(self.r_mod_n),
             _brand: PhantomData,
             _p: PhantomData,
         }
