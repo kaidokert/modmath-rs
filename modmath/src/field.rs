@@ -930,13 +930,13 @@ where
     ///
     /// - **RSA encrypt / verify** — `m^e mod n` with the secret message `m`
     ///   and the public exponent `e` (typically 65537). Saves `bit_length(T)
-    ///   - bit_length(e)` squarings vs. the fixed-iteration ladder, which is
-    ///   ~2031 squarings at 2048-bit modulus when `e = 65537`.
+    ///   - bit_length(e)` squarings vs. the fixed-iteration [`exp`](Self::exp),
+    ///   which is ~2031 squarings at 2048-bit modulus when `e = 65537`.
     /// - **Curve25519 Fermat inverse** — `a^(p-2) mod p` where `p - 2` is the
     ///   curve constant `2^255 - 21`. The exponent is public; the base is
     ///   the secret intermediate `Z`. Skip-on-zero square-and-multiply
     ///   matches the ~252-of-255 bits set without spending the per-bit
-    ///   `conditional_select` cost of the fixed-iteration ladder.
+    ///   `conditional_select` cost of the fixed-iteration [`exp`](Self::exp).
     /// - **Curve25519 square root** — `a^((p+3)/8) mod p`, same shape.
     ///
     /// The squarings and multiplications themselves go through CT primitives
@@ -1147,7 +1147,7 @@ pub trait FieldOps {
     /// Every backend uses a general algorithm (extended Euclid on Nct, safegcd
     /// on Ct); the prime-only Fermat fast path is *not* used here (it would
     /// return a wrong value for composite moduli). Callers that know the modulus
-    /// is prime and want the Fermat ladder use the inherent
+    /// is prime and want Fermat inversion use the inherent
     /// [`Field::inv_fermat`].
     ///
     /// **CT contract.** The returned *value* is computed under the backend's
