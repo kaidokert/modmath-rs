@@ -10,7 +10,7 @@ use const_num_traits::{
 };
 use core::fmt;
 use core::marker::PhantomData;
-use core::ops::{BitAnd, Shr, ShrAssign};
+use core::ops::{BitAnd, ShrAssign};
 use krabi_crypto_hal::alg::PublicExp;
 use krabi_crypto_hal::{ErrorKind, ErrorType, ModExp};
 use modmath_cios::CiosRowOps;
@@ -98,7 +98,6 @@ pub trait CtCarrier:
     + CtParity
     + ConditionallySelectable
     + ConstantTimeLess
-    + Shr<usize, Output = Self>
     + BitAnd<Output = Self>
     + FromByteSlice
     + Zeroize
@@ -122,7 +121,6 @@ impl<T> CtCarrier for T where
         + CtParity
         + ConditionallySelectable
         + ConstantTimeLess
-        + Shr<usize, Output = T>
         + BitAnd<Output = T>
         + FromByteSlice
         + Zeroize

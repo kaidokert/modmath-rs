@@ -53,4 +53,4 @@ zeroize = ["dep:zeroize"]
 krabi-crypto-hal = ["dep:krabi-crypto-hal", "zeroize"]
 
 [package.metadata.docs.rs]
-features = ["zeroize"]
+features = ["zeroize", "krabi-crypto-hal"]
