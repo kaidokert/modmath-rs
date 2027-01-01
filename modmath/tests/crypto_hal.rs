@@ -256,9 +256,33 @@ macro_rules! secret_cases {
                 let wide = [0xffu8; 33];
                 assert_eq!(run(&C, &D, &wide, &mut [0u8; 33]), Err(ErrorKind::Length));
                 assert_eq!(run(&C, &D, &[0x00, 0xa1], &mut out), Err(ErrorKind::InvalidInput));
-                assert_eq!(run(&N, &D, &N, &mut out), Err(ErrorKind::InvalidInput));
                 assert_eq!(run(&C, &D, &[0x0c, 0xa0], &mut out), Err(ErrorKind::InvalidInput));
                 assert_eq!(run(&[0], &[1], &[1], &mut [0u8; 1]), Err(ErrorKind::InvalidInput));
+            }
+
+            // Whether a base is below the modulus must not show: the modulus
+            // can be a secret prime.
+            #[test]
+            fn base_not_below_the_modulus_is_reduced() {
+                let mut out = [0xaa; 2];
+                secret::<$carrier>(&N, &D, &N, &mut out).unwrap();
+                assert_eq!(out, [0, 0]);
+                let mut reduced = [0u8; 2];
+                secret::<$carrier>(&[0xff, 0xff], &D, &N, &mut out).unwrap();
+                // 0xffff mod 3233 = 875.
+                secret::<$carrier>(&[0x03, 0x6b], &D, &N, &mut reduced).unwrap();
+                assert_eq!(out, reduced);
+
+                // The widest base the length check admits, just below R.
+                let mut out = [0u8; 32];
+                secret::<$carrier>(&[0xff; 32], &[3], &P256, &mut out).unwrap();
+                // (2^256 - 1)^3 mod P-256.
+                let expected = [
+                    0x00, 0x00, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x05, 0xff,
+                    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xf6, 0xff, 0xff, 0xff, 0xfa, 0xff, 0xff,
+                    0xff, 0xfd, 0x00, 0x00, 0x00, 0x03,
+                ];
+                assert_eq!(out, expected);
             }
         }
     )+};

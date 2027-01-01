@@ -296,7 +296,13 @@ where
 {
     /// Modular exponentiation whose running time does not depend on the
     /// exponent, the base or the result: a raw RSA private operation. It
-    /// is not blinded. Operands follow [`ModExp`]'s rules.
+    /// is not blinded. Operands follow [`ModExp`]'s rules, except that a
+    /// base at or above the modulus is reduced rather than rejected:
+    /// rejecting it would answer whether a chosen base is below a secret
+    /// modulus, such as an RSA-CRT prime.
+    ///
+    /// The operands, the field and the result are wiped. Temporaries
+    /// inside the exponentiation itself are not.
     pub fn exp_secret(
         &mut self,
         base: &[u8],
@@ -309,7 +315,8 @@ where
         check_modulus(modulus)?;
         let base = parse_secret(base, &*n)?;
         let exponent = parse_secret(exponent, &*n)?;
-        check_base(&*base, &*n)?;
+        // No range check: Montgomery conversion reduces any base below R,
+        // and no wider base gets past the length check.
         let field = ct_field(*n)?;
         let power = Zeroizing::new(field.into_raw(&field.exp(&field.reduce(&base), &exponent)));
         write_be(&*power, out);
