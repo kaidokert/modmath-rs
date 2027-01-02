@@ -42,9 +42,20 @@ jobs:
     - name: Run clippy
       if: matrix.rust == 'stable'
       run: cargo clippy --workspace --all-targets -- -D warnings
+    # Scoped to modmath: the feature turns on `zeroize`, and workspace
+    # members whose carriers don't implement `Zeroize` would then stop
+    # satisfying `MontStorage`.
+    - name: Run clippy with krabi-crypto-hal
+      if: matrix.rust == 'stable'
+      run: cargo clippy -p modmath --all-targets --features krabi-crypto-hal -- -D warnings
     - name: Check docs
       if: matrix.rust == 'stable'
       run: cargo doc --workspace --no-deps
+      env:
+        RUSTDOCFLAGS: -D warnings
+    - name: Check docs with krabi-crypto-hal
+      if: matrix.rust == 'stable'
+      run: cargo doc -p modmath --no-deps --features krabi-crypto-hal
       env:
         RUSTDOCFLAGS: -D warnings
     - name: Build
@@ -53,6 +64,9 @@ jobs:
     - name: Run tests
       working-directory: modmath
       run: cargo test --verbose
+    - name: Run tests with krabi-crypto-hal
+      working-directory: modmath
+      run: cargo test --verbose --features krabi-crypto-hal
     # fixed-bigint/nightly on the CLI: the dev-dep needs its own
     # const_trait_impl gate active once c0nst/nightly is unified on,
     # and manifest features can't reach dev-deps.

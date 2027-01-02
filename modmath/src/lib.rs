@@ -69,6 +69,8 @@ mod sub;
 mod test_carrier;
 mod wide_mul;
 
+#[cfg(feature = "krabi-crypto-hal")]
+mod crypto_hal;
 mod field;
 mod inv;
 pub mod montgomery;
@@ -81,6 +83,8 @@ pub mod basic;
 pub mod constrained;
 pub mod strict;
 
+#[cfg(feature = "krabi-crypto-hal")]
+pub use crypto_hal::{CtCarrier, SoftModExp};
 pub use field::{
     Field, FieldCt, FieldFor, FieldNct, FieldOps, FieldView, MontStorage, Residue, ResidueCt,
     ResidueNct, SchoolbookField, SchoolbookFieldRef, SchoolbookResidue,

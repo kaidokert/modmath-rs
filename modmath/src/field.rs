@@ -121,6 +121,20 @@ pub struct Field<T, P: Personality = Nct> {
     _p: PhantomData<fn() -> P>,
 }
 
+/// Explicit only, with no `Drop`: a `Field` over a public modulus is commonly
+/// a `const`, and a destructor would cost every such use a wipe and lose it
+/// `'static` promotion. A caller whose modulus is secret (an RSA-CRT prime)
+/// holds the field in `zeroize::Zeroizing`.
+#[cfg(feature = "zeroize")]
+impl<T: zeroize::Zeroize, P: Personality> zeroize::Zeroize for Field<T, P> {
+    fn zeroize(&mut self) {
+        self.modulus.zeroize();
+        self.n_prime.zeroize();
+        self.r_mod_n.zeroize();
+        self.r2_mod_n.zeroize();
+    }
+}
+
 /// Alias for the Nct variant of [`Field`]. Equivalent to `Field<T, Nct>`
 /// (matches the default personality). Provided for symmetry with
 /// [`FieldCt`] and to side-step the construction-site type-ambiguity
@@ -1900,6 +1914,16 @@ mod tests {
         assert!(Field::<U16>::new(u16(0)).is_none());
         assert!(Field::<U16>::new(u16(12)).is_none()); // even
         assert!(Field::<U16>::new(u16(13)).is_some()); // odd
+    }
+
+    #[cfg(feature = "zeroize")]
+    #[test]
+    fn field_zeroize_clears_modulus_and_constants() {
+        let mut field = Field::<U16Ct, Ct>::new(u16ct(13)).unwrap();
+        zeroize::Zeroize::zeroize(&mut field);
+        let zero = u16ct(0);
+        assert!(field.modulus == zero && field.n_prime == zero);
+        assert!(field.r_mod_n == zero && field.r2_mod_n == zero);
     }
 
     /// `try_new_odd_ct` produces a `CtOption<Field<T, Ct>>` whose
