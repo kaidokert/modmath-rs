@@ -667,6 +667,15 @@ where
     }
 }
 
+/// Out of line so a multi-limb carrier's add, and any branch the compiler
+/// makes of its carries, stays out of the exponentiation loop: a branch
+/// counter over `exp` can't tell it from a branch on the exponent. The
+/// mask is public.
+#[inline(never)]
+fn double_mask<T: const_num_traits::WrappingAdd<Output = T> + Copy>(mask: T) -> T {
+    mask.wrapping_add(mask)
+}
+
 impl<T> Field<T, Ct>
 where
     T: Copy
@@ -914,7 +923,7 @@ where
             let choice = !(*exp & mask).ct_is_zero();
             result = T::conditional_select(&result, &multiplied, choice);
             power = CiosMontMulCt::cios_mont_mul_ct(&power, &power, &self.modulus, &self.n_prime);
-            mask = mask.wrapping_add(mask);
+            mask = double_mask(mask);
         }
         Residue {
             mont: result,
